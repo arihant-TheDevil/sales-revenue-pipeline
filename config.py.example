@@ -1,0 +1,16 @@
+# config.py.example  —  Copy this to config.py and fill in your credentials
+# config.py is gitignored — never commit the real file
+
+DB_CONFIG = {
+    'host'    : 'localhost',
+    'port'    : 3306,
+    'user'    : 'root',
+    'password': 'YOUR_MYSQL_PASSWORD_HERE',
+    'database': 'sales_db',
+}
+
+DB_URL = ('mysql+pymysql://{user}:{password}@{host}:{port}/{database}'
+          .format(**DB_CONFIG))
+
+RAW_DIR       = 'data/raw/'
+PROCESSED_DIR = 'data/processed/'

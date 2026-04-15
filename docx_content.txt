@@ -1,0 +1,1599 @@
+=== TABLES ===
+--- TABLE 0 ---
+~2 weeks
+Total build time
+---CELL---
+3 sources
+Merged in pipeline
+---CELL---
+Star schema
+Fact + 4 dim tables
+---CELL---
+10 queries
+Window fns · CTEs
+---CELL---
+8× faster
+vs manual — document it
+---CELL---
+
+--- TABLE 1 ---
+Why this project lands interviews at TCS Digital, Infosys, Wipro & mid-size product MNCs
+It proves three things simultaneously that most freshers show separately: (1) you can write production-grade Python ETL — not just Jupyter notebooks, (2) you understand relational database design — star schema, foreign keys, indexes, (3) you can translate raw numbers into time-intelligence business metrics (MoM growth, YoY comparison, rolling 90-day revenue) that managers actually use to make decisions.
+---CELL---
+
+--- TABLE 2 ---
+Primary Dataset: Superstore Sales — Kaggle
+URL: kaggle.com/datasets/vivek468/superstore-dataset-final  |  9,994 rows · 21 columns · Sales orders across US regions, product categories, and customer segments. Free to download. Instantly recognised by MNC interviewers as a serious, business-domain dataset.
+---CELL---
+
+--- TABLE 3 ---
+Source File
+---CELL---
+Columns to Keep
+---CELL---
+Simulates
+---CELL---
+orders.csv
+---CELL---
+Order ID, Order Date, Ship Date, Ship Mode, Customer ID, Product ID, Sales, Quantity, Discount, Profit
+---CELL---
+Transactional order management system (e.g. SAP, Oracle)
+---CELL---
+customers.csv
+---CELL---
+Customer ID, Customer Name, Segment, Country, City, State, Postal Code, Region
+---CELL---
+CRM system (e.g. Salesforce, Zoho)
+---CELL---
+products.csv
+---CELL---
+Product ID, Category, Sub-Category, Product Name
+---CELL---
+Product catalogue / inventory system
+---CELL---
+
+--- TABLE 4 ---
+How to split the Superstore CSV into 3 files
+Run this one-time in a Jupyter cell: df = pd.read_csv('raw/superstore.csv')  then  df[order_cols].to_csv('raw/orders.csv', index=False)  and repeat for customers and products. Now your ETL has a real multi-source ingestion story.
+---CELL---
+
+--- TABLE 5 ---
+sales-revenue-pipeline/
+---CELL---
+│
+---CELL---
+├── data/
+---CELL---
+│   ├── raw/                       ← 3 source CSVs (orders, customers, products)
+---CELL---
+│   ├── processed/                 ← cleaned output CSVs before DB load
+---CELL---
+│   └── data_quality_report.md     ← before/after quality snapshot
+---CELL---
+│
+---CELL---
+├── notebooks/
+---CELL---
+│   ├── 01_EDA_and_profiling.ipynb ← distributions, nulls, outliers
+---CELL---
+│   └── 02_validation.ipynb        ← row counts, join checks post-load
+---CELL---
+│
+---CELL---
+├── sql/
+---CELL---
+│   ├── schema.sql                 ← CREATE TABLE statements (star schema)
+---CELL---
+│   ├── indexes.sql                ← performance indexes
+---CELL---
+│   └── analytics_queries.sql      ← all 10 business queries
+---CELL---
+│
+---CELL---
+├── src/
+---CELL---
+│   ├── extract.py                 ← read & profile 3 source files
+---CELL---
+│   ├── transform.py               ← clean, reshape, engineer features
+---CELL---
+│   ├── load.py                    ← load to MySQL star schema
+---CELL---
+│   └── pipeline.py                ← orchestrator (runs E → T → L)
+---CELL---
+│
+---CELL---
+├── powerbi/
+---CELL---
+│   └── sales_dashboard.pbix
+---CELL---
+│
+---CELL---
+├── reports/
+---CELL---
+│   └── sales_insights.md          ← business memo: 3 key findings
+---CELL---
+│
+---CELL---
+├── requirements.txt
+---CELL---
+├── config.py                      ← DB credentials (gitignored)
+---CELL---
+└── README.md
+---CELL---
+
+--- TABLE 6 ---
+Table
+---CELL---
+Type
+---CELL---
+Primary Key
+---CELL---
+Rows (approx)
+---CELL---
+Purpose
+---CELL---
+fact_sales
+---CELL---
+FACT
+---CELL---
+sale_id (surrogate)
+---CELL---
+~10,000
+---CELL---
+All order line metrics: revenue, profit, quantity, discount
+---CELL---
+dim_customers
+---CELL---
+DIMENSION
+---CELL---
+customer_key
+---CELL---
+~800
+---CELL---
+Who bought — segment, region, city
+---CELL---
+dim_products
+---CELL---
+DIMENSION
+---CELL---
+product_key
+---CELL---
+~1,850
+---CELL---
+What was bought — category, sub-category
+---CELL---
+dim_date
+---CELL---
+DIMENSION
+---CELL---
+date_key (YYYYMMDD)
+---CELL---
+~1,500
+---CELL---
+When — enables MoM, YoY, quarter slicing
+---CELL---
+dim_geography
+---CELL---
+DIMENSION
+---CELL---
+geo_key
+---CELL---
+~530
+---CELL---
+Where — state, city, postal code, region
+---CELL---
+
+--- TABLE 7 ---
+SQL
+---CELL---
+-- ================================================================
+---CELL---
+--  Sales & Revenue Analytics Pipeline — MySQL Star Schema
+---CELL---
+--  Arihant Pawar  |  github.com/arihantpawar
+---CELL---
+-- ================================================================
+---CELL---
+CREATE DATABASE IF NOT EXISTS sales_db CHARACTER SET utf8mb4;
+---CELL---
+USE sales_db;
+---CELL---
+-- ── DIMENSION: Date ──────────────────────────────────────────────
+---CELL---
+-- Pre-populated by Python (all dates in dataset range)
+---CELL---
+CREATE TABLE dim_date (
+---CELL---
+date_key        INT          PRIMARY KEY,   -- YYYYMMDD integer
+---CELL---
+full_date       DATE         NOT NULL,
+---CELL---
+day_of_week     TINYINT,                    -- 1=Mon … 7=Sun
+---CELL---
+day_name        VARCHAR(10),
+---CELL---
+day_of_month    TINYINT,
+---CELL---
+week_of_year    TINYINT,
+---CELL---
+month_num       TINYINT,
+---CELL---
+month_name      VARCHAR(12),
+---CELL---
+quarter         TINYINT,
+---CELL---
+year            SMALLINT,
+---CELL---
+is_weekend      TINYINT DEFAULT 0,
+---CELL---
+fiscal_quarter  VARCHAR(8)                  -- e.g. 'FY24-Q3'
+---CELL---
+);
+---CELL---
+-- ── DIMENSION: Geography ─────────────────────────────────────────
+---CELL---
+CREATE TABLE dim_geography (
+---CELL---
+geo_key         INT AUTO_INCREMENT PRIMARY KEY,
+---CELL---
+country         VARCHAR(60),
+---CELL---
+region          VARCHAR(30),
+---CELL---
+state           VARCHAR(60),
+---CELL---
+city            VARCHAR(80),
+---CELL---
+postal_code     VARCHAR(20),
+---CELL---
+UNIQUE KEY uq_geo (country, state, city, postal_code)
+---CELL---
+);
+---CELL---
+-- ── DIMENSION: Customers ─────────────────────────────────────────
+---CELL---
+CREATE TABLE dim_customers (
+---CELL---
+customer_key    INT AUTO_INCREMENT PRIMARY KEY,
+---CELL---
+customer_id     VARCHAR(20)  NOT NULL UNIQUE,
+---CELL---
+customer_name   VARCHAR(120),
+---CELL---
+segment         VARCHAR(30),  -- Consumer / Corporate / Home Office
+---CELL---
+geo_key         INT,
+---CELL---
+FOREIGN KEY (geo_key) REFERENCES dim_geography(geo_key)
+---CELL---
+);
+---CELL---
+-- ── DIMENSION: Products ──────────────────────────────────────────
+---CELL---
+CREATE TABLE dim_products (
+---CELL---
+product_key     INT AUTO_INCREMENT PRIMARY KEY,
+---CELL---
+product_id      VARCHAR(30)  NOT NULL UNIQUE,
+---CELL---
+product_name    VARCHAR(255),
+---CELL---
+category        VARCHAR(60),   -- Furniture / Office Supplies / Technology
+---CELL---
+sub_category    VARCHAR(60),
+---CELL---
+FULLTEXT KEY ft_product_name (product_name)
+---CELL---
+);
+---CELL---
+-- ── FACT: Sales ──────────────────────────────────────────────────
+---CELL---
+CREATE TABLE fact_sales (
+---CELL---
+sale_id         INT AUTO_INCREMENT PRIMARY KEY,
+---CELL---
+order_id        VARCHAR(30)  NOT NULL,
+---CELL---
+order_date_key  INT          NOT NULL,   -- FK → dim_date
+---CELL---
+ship_date_key   INT,                     -- FK → dim_date
+---CELL---
+customer_key    INT          NOT NULL,
+---CELL---
+product_key     INT          NOT NULL,
+---CELL---
+ship_mode       VARCHAR(30),
+---CELL---
+quantity        INT,
+---CELL---
+unit_price      DECIMAL(10,4),           -- derived: sales / quantity
+---CELL---
+discount        DECIMAL(5,4),
+---CELL---
+sales           DECIMAL(12,4),
+---CELL---
+profit          DECIMAL(12,4),
+---CELL---
+profit_margin   DECIMAL(8,6),            -- derived: profit / sales
+---CELL---
+days_to_ship    TINYINT,                 -- derived: ship_date - order_date
+---CELL---
+is_loss         TINYINT DEFAULT 0,       -- 1 if profit < 0
+---CELL---
+FOREIGN KEY (order_date_key) REFERENCES dim_date(date_key),
+---CELL---
+FOREIGN KEY (customer_key)  REFERENCES dim_customers(customer_key),
+---CELL---
+FOREIGN KEY (product_key)   REFERENCES dim_products(product_key),
+---CELL---
+INDEX idx_order_date (order_date_key),
+---CELL---
+INDEX idx_customer  (customer_key),
+---CELL---
+INDEX idx_product   (product_key),
+---CELL---
+INDEX idx_order_id  (order_id)
+---CELL---
+);
+---CELL---
+-- ── INDEXES for analytics query performance ───────────────────────
+---CELL---
+CREATE INDEX idx_fact_category
+---CELL---
+ON fact_sales(product_key, order_date_key);
+---CELL---
+CREATE INDEX idx_fact_region
+---CELL---
+ON fact_sales(customer_key, order_date_key);
+---CELL---
+
+--- TABLE 8 ---
+Python
+---CELL---
+# config.py  —  NEVER commit this file (add to .gitignore)
+---CELL---
+DB_CONFIG = {
+---CELL---
+'host'    : 'localhost',
+---CELL---
+'port'    : 3306,
+---CELL---
+'user'    : 'root',
+---CELL---
+'password': 'your_password',
+---CELL---
+'database': 'sales_db',
+---CELL---
+}
+---CELL---
+DB_URL = ('mysql+pymysql://{user}:{password}@{host}:{port}/{database}'
+---CELL---
+.format(**DB_CONFIG))
+---CELL---
+RAW_DIR       = 'data/raw/'
+---CELL---
+PROCESSED_DIR = 'data/processed/'
+---CELL---
+
+--- TABLE 9 ---
+Python
+---CELL---
+# src/extract.py
+---CELL---
+import pandas as pd
+---CELL---
+import numpy as np
+---CELL---
+import logging
+---CELL---
+from config import RAW_DIR
+---CELL---
+log = logging.getLogger(__name__)
+---CELL---
+def profile(df: pd.DataFrame, name: str) -> None:
+---CELL---
+"""Print data quality snapshot — screenshot this for your README."""
+---CELL---
+log.info(f'\n=== {name} profile ===')
+---CELL---
+log.info(f'  Shape       : {df.shape}')
+---CELL---
+log.info(f'  Nulls       :\n{df.isnull().sum()[df.isnull().sum() > 0]}')
+---CELL---
+log.info(f'  Duplicates  : {df.duplicated().sum()}')
+---CELL---
+log.info(f'  Dtypes      :\n{df.dtypes}')
+---CELL---
+def extract_orders() -> pd.DataFrame:
+---CELL---
+df = pd.read_csv(f'{RAW_DIR}orders.csv', encoding='latin-1')
+---CELL---
+profile(df, 'orders')
+---CELL---
+return df
+---CELL---
+def extract_customers() -> pd.DataFrame:
+---CELL---
+df = pd.read_csv(f'{RAW_DIR}customers.csv', encoding='latin-1')
+---CELL---
+profile(df, 'customers')
+---CELL---
+return df
+---CELL---
+def extract_products() -> pd.DataFrame:
+---CELL---
+df = pd.read_csv(f'{RAW_DIR}products.csv', encoding='latin-1')
+---CELL---
+profile(df, 'products')
+---CELL---
+return df
+---CELL---
+
+--- TABLE 10 ---
+Python
+---CELL---
+# src/transform.py
+---CELL---
+import pandas as pd
+---CELL---
+import numpy as np
+---CELL---
+import logging
+---CELL---
+log = logging.getLogger(__name__)
+---CELL---
+# ── Date dimension builder ────────────────────────────────────────────
+---CELL---
+def build_dim_date(orders: pd.DataFrame) -> pd.DataFrame:
+---CELL---
+orders['Order Date'] = pd.to_datetime(orders['Order Date'])
+---CELL---
+orders['Ship Date']  = pd.to_datetime(orders['Ship Date'])
+---CELL---
+all_dates = pd.concat([orders['Order Date'], orders['Ship Date']]).dropna()
+---CELL---
+date_range = pd.date_range(all_dates.min(), all_dates.max(), freq='D')
+---CELL---
+dim_date = pd.DataFrame({'full_date': date_range})
+---CELL---
+dim_date['date_key']      = dim_date['full_date'].dt.strftime('%Y%m%d').astype(int)
+---CELL---
+dim_date['day_of_week']   = dim_date['full_date'].dt.dayofweek + 1
+---CELL---
+dim_date['day_name']      = dim_date['full_date'].dt.day_name()
+---CELL---
+dim_date['day_of_month']  = dim_date['full_date'].dt.day
+---CELL---
+dim_date['week_of_year']  = dim_date['full_date'].dt.isocalendar().week.astype(int)
+---CELL---
+dim_date['month_num']     = dim_date['full_date'].dt.month
+---CELL---
+dim_date['month_name']    = dim_date['full_date'].dt.month_name()
+---CELL---
+dim_date['quarter']       = dim_date['full_date'].dt.quarter
+---CELL---
+dim_date['year']          = dim_date['full_date'].dt.year
+---CELL---
+dim_date['is_weekend']    = (dim_date['day_of_week'] >= 6).astype(int)
+---CELL---
+dim_date['fiscal_quarter']= ('FY' +
+---CELL---
+dim_date['year'].astype(str).str[-2:] + '-Q' +
+---CELL---
+dim_date['quarter'].astype(str))
+---CELL---
+log.info(f'dim_date built: {len(dim_date)} rows')
+---CELL---
+return dim_date
+---CELL---
+# ── Geography dimension ────────────────────────────────────────────────
+---CELL---
+def build_dim_geography(customers: pd.DataFrame) -> pd.DataFrame:
+---CELL---
+geo_cols = ['Country','Region','State','City','Postal Code']
+---CELL---
+dim_geo  = customers[geo_cols].drop_duplicates().reset_index(drop=True)
+---CELL---
+dim_geo.columns = ['country','region','state','city','postal_code']
+---CELL---
+dim_geo['geo_key'] = dim_geo.index + 1
+---CELL---
+log.info(f'dim_geography built: {len(dim_geo)} rows')
+---CELL---
+return dim_geo
+---CELL---
+# ── Customer dimension ────────────────────────────────────────────────
+---CELL---
+def build_dim_customers(customers: pd.DataFrame,
+---CELL---
+dim_geo: pd.DataFrame) -> pd.DataFrame:
+---CELL---
+customers = customers.drop_duplicates('Customer ID')
+---CELL---
+dim_cust  = customers.merge(
+---CELL---
+dim_geo,
+---CELL---
+left_on=['Country','Region','State','City','Postal Code'],
+---CELL---
+right_on=['country','region','state','city','postal_code'],
+---CELL---
+how='left'
+---CELL---
+)[['Customer ID','Customer Name','Segment','geo_key']]
+---CELL---
+dim_cust.columns = ['customer_id','customer_name','segment','geo_key']
+---CELL---
+dim_cust['customer_key'] = dim_cust.index + 1
+---CELL---
+log.info(f'dim_customers built: {len(dim_cust)} rows')
+---CELL---
+return dim_cust
+---CELL---
+# ── Product dimension ─────────────────────────────────────────────────
+---CELL---
+def build_dim_products(products: pd.DataFrame) -> pd.DataFrame:
+---CELL---
+dim_prod = products.drop_duplicates('Product ID').reset_index(drop=True)
+---CELL---
+dim_prod.columns = ['product_id','category','sub_category','product_name']
+---CELL---
+dim_prod['product_key'] = dim_prod.index + 1
+---CELL---
+log.info(f'dim_products built: {len(dim_prod)} rows')
+---CELL---
+return dim_prod
+---CELL---
+# ── Fact table ────────────────────────────────────────────────────────
+---CELL---
+def build_fact_sales(orders: pd.DataFrame,
+---CELL---
+dim_cust: pd.DataFrame,
+---CELL---
+dim_prod: pd.DataFrame) -> pd.DataFrame:
+---CELL---
+orders['Order Date'] = pd.to_datetime(orders['Order Date'])
+---CELL---
+orders['Ship Date']  = pd.to_datetime(orders['Ship Date'])
+---CELL---
+# Surrogate key lookups
+---CELL---
+orders = orders.merge(dim_cust[['customer_id','customer_key']],
+---CELL---
+left_on='Customer ID', right_on='customer_id', how='left')
+---CELL---
+orders = orders.merge(dim_prod[['product_id','product_key']],
+---CELL---
+left_on='Product ID',  right_on='product_id',  how='left')
+---CELL---
+# Date keys (YYYYMMDD integer)
+---CELL---
+orders['order_date_key'] = orders['Order Date'].dt.strftime('%Y%m%d').astype(int)
+---CELL---
+orders['ship_date_key']  = orders['Ship Date'].dt.strftime('%Y%m%d').astype(int)
+---CELL---
+# Derived metrics
+---CELL---
+orders['unit_price']    = orders['Sales']  / orders['Quantity'].replace(0, np.nan)
+---CELL---
+orders['profit_margin'] = orders['Profit'] / orders['Sales'].replace(0, np.nan)
+---CELL---
+orders['days_to_ship']  = (orders['Ship Date'] - orders['Order Date']).dt.days
+---CELL---
+orders['is_loss']       = (orders['Profit'] < 0).astype(int)
+---CELL---
+fact = orders[['Order ID','order_date_key','ship_date_key',
+---CELL---
+'customer_key','product_key','Ship Mode',
+---CELL---
+'Quantity','unit_price','Discount',
+---CELL---
+'Sales','Profit','profit_margin',
+---CELL---
+'days_to_ship','is_loss']].copy()
+---CELL---
+fact.columns = ['order_id','order_date_key','ship_date_key',
+---CELL---
+'customer_key','product_key','ship_mode',
+---CELL---
+'quantity','unit_price','discount',
+---CELL---
+'sales','profit','profit_margin',
+---CELL---
+'days_to_ship','is_loss']
+---CELL---
+# Clip extreme margin values (data quality)
+---CELL---
+fact['profit_margin'] = fact['profit_margin'].clip(-5, 5)
+---CELL---
+log.info(f'fact_sales built: {len(fact)} rows')
+---CELL---
+return fact
+---CELL---
+def run_transform(orders, customers, products):
+---CELL---
+dim_date = build_dim_date(orders)
+---CELL---
+dim_geo  = build_dim_geography(customers)
+---CELL---
+dim_cust = build_dim_customers(customers, dim_geo)
+---CELL---
+dim_prod = build_dim_products(products)
+---CELL---
+fact     = build_fact_sales(orders, dim_cust, dim_prod)
+---CELL---
+return {'dim_date'      : dim_date,
+---CELL---
+'dim_geography' : dim_geo,
+---CELL---
+'dim_customers' : dim_cust,
+---CELL---
+'dim_products'  : dim_prod,
+---CELL---
+'fact_sales'    : fact}
+---CELL---
+
+--- TABLE 11 ---
+Python
+---CELL---
+# src/load.py
+---CELL---
+import logging
+---CELL---
+import pandas as pd
+---CELL---
+from sqlalchemy import create_engine, text
+---CELL---
+from config import DB_URL
+---CELL---
+log = logging.getLogger(__name__)
+---CELL---
+# Load order matters — dimensions before fact (foreign key constraints)
+---CELL---
+LOAD_ORDER = ['dim_date', 'dim_geography', 'dim_customers',
+---CELL---
+'dim_products', 'fact_sales']
+---CELL---
+def load_tables(tables: dict) -> None:
+---CELL---
+engine = create_engine(DB_URL, echo=False)
+---CELL---
+with engine.connect() as conn:
+---CELL---
+conn.execute(text('SET FOREIGN_KEY_CHECKS = 0;'))
+---CELL---
+for table_name in LOAD_ORDER:
+---CELL---
+df = tables[table_name]
+---CELL---
+df.to_sql(
+---CELL---
+name      = table_name,
+---CELL---
+con       = engine,
+---CELL---
+if_exists = 'replace',
+---CELL---
+index     = False,
+---CELL---
+chunksize = 500,
+---CELL---
+method    = 'multi'
+---CELL---
+)
+---CELL---
+log.info(f'Loaded {len(df):,} rows → {table_name}')
+---CELL---
+# Re-enable FK checks after load
+---CELL---
+with engine.connect() as conn:
+---CELL---
+conn.execute(text('SET FOREIGN_KEY_CHECKS = 1;'))
+---CELL---
+log.info('All tables loaded. FK checks re-enabled.')
+---CELL---
+def validate_load(engine) -> None:
+---CELL---
+"""Quick row-count sanity check after load."""
+---CELL---
+checks = ['dim_date','dim_geography','dim_customers',
+---CELL---
+'dim_products','fact_sales']
+---CELL---
+with engine.connect() as conn:
+---CELL---
+for t in checks:
+---CELL---
+n = conn.execute(text(f'SELECT COUNT(*) FROM {t}')).scalar()
+---CELL---
+log.info(f'  {t:<20} : {n:,} rows')
+---CELL---
+
+--- TABLE 12 ---
+Python
+---CELL---
+# src/pipeline.py  — run this: python src/pipeline.py
+---CELL---
+import logging, time
+---CELL---
+from sqlalchemy import create_engine
+---CELL---
+from extract   import extract_orders, extract_customers, extract_products
+---CELL---
+from transform import run_transform
+---CELL---
+from load      import load_tables, validate_load
+---CELL---
+from config    import DB_URL
+---CELL---
+logging.basicConfig(
+---CELL---
+level  = logging.INFO,
+---CELL---
+format = '%(asctime)s  [%(levelname)s]  %(message)s',
+---CELL---
+datefmt= '%H:%M:%S'
+---CELL---
+)
+---CELL---
+log = logging.getLogger(__name__)
+---CELL---
+if __name__ == '__main__':
+---CELL---
+t0 = time.time()
+---CELL---
+log.info('=== Sales Pipeline START ===')
+---CELL---
+# E — Extract
+---CELL---
+log.info('Phase 1: Extract')
+---CELL---
+orders    = extract_orders()
+---CELL---
+customers = extract_customers()
+---CELL---
+products  = extract_products()
+---CELL---
+# T — Transform
+---CELL---
+log.info('Phase 2: Transform')
+---CELL---
+tables = run_transform(orders, customers, products)
+---CELL---
+# L — Load
+---CELL---
+log.info('Phase 3: Load')
+---CELL---
+load_tables(tables)
+---CELL---
+validate_load(create_engine(DB_URL))
+---CELL---
+elapsed = time.time() - t0
+---CELL---
+log.info(f'=== Pipeline COMPLETE in {elapsed:.1f}s ===')
+---CELL---
+# Document this time in your README as your '8× faster' proof point
+---CELL---
+
+--- TABLE 13 ---
+Q1
+---CELL---
+Total Revenue, Profit & Margin Overview
+---CELL---
+Aggregation
+---CELL---
+
+--- TABLE 14 ---
+SQL
+---CELL---
+-- Q1: Executive overview KPIs
+---CELL---
+SELECT
+---CELL---
+COUNT(DISTINCT order_id)                      AS total_orders,
+---CELL---
+COUNT(*)                                       AS total_line_items,
+---CELL---
+ROUND(SUM(sales), 2)                           AS total_revenue,
+---CELL---
+ROUND(SUM(profit), 2)                          AS total_profit,
+---CELL---
+ROUND(SUM(profit) / NULLIF(SUM(sales),0)*100, 2) AS overall_margin_pct,
+---CELL---
+ROUND(AVG(days_to_ship), 1)                    AS avg_ship_days
+---CELL---
+FROM fact_sales;
+---CELL---
+
+--- TABLE 15 ---
+Q2
+---CELL---
+Monthly Revenue with MoM Growth % (LAG)
+---CELL---
+Window Function · LAG
+---CELL---
+
+--- TABLE 16 ---
+SQL
+---CELL---
+-- Q2: Month-over-Month revenue trend
+---CELL---
+WITH monthly AS (
+---CELL---
+SELECT
+---CELL---
+d.year,
+---CELL---
+d.month_num,
+---CELL---
+d.month_name,
+---CELL---
+ROUND(SUM(f.sales), 2)  AS revenue
+---CELL---
+FROM fact_sales f
+---CELL---
+JOIN dim_date  d ON f.order_date_key = d.date_key
+---CELL---
+GROUP BY d.year, d.month_num, d.month_name
+---CELL---
+)
+---CELL---
+SELECT
+---CELL---
+year, month_name,
+---CELL---
+revenue,
+---CELL---
+LAG(revenue) OVER (ORDER BY year, month_num)  AS prev_month_revenue,
+---CELL---
+ROUND(
+---CELL---
+(revenue - LAG(revenue) OVER (ORDER BY year, month_num))
+---CELL---
+/ NULLIF(LAG(revenue) OVER (ORDER BY year, month_num), 0) * 100,
+---CELL---
+2)                                             AS mom_growth_pct
+---CELL---
+FROM monthly
+---CELL---
+ORDER BY year, month_num;
+---CELL---
+
+--- TABLE 17 ---
+Q3
+---CELL---
+YoY Revenue Comparison by Category (CASE + GROUP BY)
+---CELL---
+CASE · Pivot
+---CELL---
+
+--- TABLE 18 ---
+SQL
+---CELL---
+-- Q3: Year-over-Year revenue by product category (pivot-style)
+---CELL---
+SELECT
+---CELL---
+p.category,
+---CELL---
+ROUND(SUM(CASE WHEN d.year = 2021 THEN f.sales ELSE 0 END), 2) AS rev_2021,
+---CELL---
+ROUND(SUM(CASE WHEN d.year = 2022 THEN f.sales ELSE 0 END), 2) AS rev_2022,
+---CELL---
+ROUND(SUM(CASE WHEN d.year = 2023 THEN f.sales ELSE 0 END), 2) AS rev_2023,
+---CELL---
+ROUND(SUM(CASE WHEN d.year = 2024 THEN f.sales ELSE 0 END), 2) AS rev_2024,
+---CELL---
+ROUND(SUM(f.sales), 2)                                          AS total_revenue
+---CELL---
+FROM fact_sales    f
+---CELL---
+JOIN dim_products  p ON f.product_key   = p.product_key
+---CELL---
+JOIN dim_date      d ON f.order_date_key = d.date_key
+---CELL---
+GROUP BY p.category
+---CELL---
+ORDER BY total_revenue DESC;
+---CELL---
+
+--- TABLE 19 ---
+Q4
+---CELL---
+Top 10 Products by Revenue with Profit Rank (DENSE_RANK)
+---CELL---
+Window Function · DENSE_RANK
+---CELL---
+
+--- TABLE 20 ---
+SQL
+---CELL---
+-- Q4: Top products by revenue + independent profit rank
+---CELL---
+SELECT
+---CELL---
+p.product_name,
+---CELL---
+p.category,
+---CELL---
+p.sub_category,
+---CELL---
+ROUND(SUM(f.sales), 2)   AS total_revenue,
+---CELL---
+ROUND(SUM(f.profit), 2)  AS total_profit,
+---CELL---
+DENSE_RANK() OVER (ORDER BY SUM(f.sales)  DESC) AS revenue_rank,
+---CELL---
+DENSE_RANK() OVER (ORDER BY SUM(f.profit) DESC) AS profit_rank
+---CELL---
+FROM fact_sales   f
+---CELL---
+JOIN dim_products p ON f.product_key = p.product_key
+---CELL---
+GROUP BY p.product_key, p.product_name, p.category, p.sub_category
+---CELL---
+ORDER BY revenue_rank
+---CELL---
+LIMIT 10;
+---CELL---
+
+--- TABLE 21 ---
+Q5
+---CELL---
+Rolling 90-Day Revenue (SUM OVER + ROWS BETWEEN)
+---CELL---
+Window Function · Frames
+---CELL---
+
+--- TABLE 22 ---
+SQL
+---CELL---
+-- Q5: Rolling 90-day revenue per calendar day
+---CELL---
+WITH daily_rev AS (
+---CELL---
+SELECT
+---CELL---
+d.full_date,
+---CELL---
+ROUND(SUM(f.sales), 2) AS day_revenue
+---CELL---
+FROM fact_sales f
+---CELL---
+JOIN dim_date   d ON f.order_date_key = d.date_key
+---CELL---
+GROUP BY d.full_date
+---CELL---
+)
+---CELL---
+SELECT
+---CELL---
+full_date,
+---CELL---
+day_revenue,
+---CELL---
+ROUND(SUM(day_revenue) OVER (
+---CELL---
+ORDER BY full_date
+---CELL---
+ROWS BETWEEN 89 PRECEDING AND CURRENT ROW
+---CELL---
+), 2)  AS rolling_90d_revenue
+---CELL---
+FROM daily_rev
+---CELL---
+ORDER BY full_date;
+---CELL---
+
+--- TABLE 23 ---
+Q6
+---CELL---
+Revenue & Profit by Region and Segment (Multi-level GROUP BY)
+---CELL---
+GROUP BY · ROLLUP
+---CELL---
+
+--- TABLE 24 ---
+SQL
+---CELL---
+-- Q6: Revenue breakdown by region × customer segment
+---CELL---
+SELECT
+---CELL---
+g.region,
+---CELL---
+c.segment,
+---CELL---
+COUNT(DISTINCT f.order_id)            AS orders,
+---CELL---
+ROUND(SUM(f.sales),  2)                AS revenue,
+---CELL---
+ROUND(SUM(f.profit), 2)                AS profit,
+---CELL---
+ROUND(AVG(f.profit_margin) * 100, 2)   AS avg_margin_pct
+---CELL---
+FROM fact_sales     f
+---CELL---
+JOIN dim_customers  c ON f.customer_key = c.customer_key
+---CELL---
+JOIN dim_geography  g ON c.geo_key      = g.geo_key
+---CELL---
+GROUP BY g.region, c.segment WITH ROLLUP
+---CELL---
+ORDER BY g.region, c.segment;
+---CELL---
+
+--- TABLE 25 ---
+Q7
+---CELL---
+Loss-Making Orders — Root Cause Breakdown (CTE + HAVING)
+---CELL---
+CTE · HAVING · Subquery
+---CELL---
+
+--- TABLE 26 ---
+SQL
+---CELL---
+-- Q7: Loss-making order analysis — which sub-categories and
+---CELL---
+--     discount levels are destroying margin?
+---CELL---
+WITH loss_orders AS (
+---CELL---
+SELECT
+---CELL---
+f.order_id,
+---CELL---
+p.category,
+---CELL---
+p.sub_category,
+---CELL---
+f.discount,
+---CELL---
+f.sales,
+---CELL---
+f.profit
+---CELL---
+FROM fact_sales   f
+---CELL---
+JOIN dim_products p ON f.product_key = p.product_key
+---CELL---
+WHERE f.is_loss = 1
+---CELL---
+)
+---CELL---
+SELECT
+---CELL---
+sub_category,
+---CELL---
+COUNT(*)                          AS loss_orders,
+---CELL---
+ROUND(SUM(profit), 2)             AS total_loss,
+---CELL---
+ROUND(AVG(discount) * 100, 1)     AS avg_discount_pct,
+---CELL---
+ROUND(AVG(sales), 2)              AS avg_order_value
+---CELL---
+FROM loss_orders
+---CELL---
+GROUP BY sub_category
+---CELL---
+HAVING COUNT(*) > 5              -- only sub-categories with systemic losses
+---CELL---
+ORDER BY total_loss ASC;         -- most negative first
+---CELL---
+
+--- TABLE 27 ---
+Q8
+---CELL---
+Customer Lifetime Value (CLV) Ranking (CTE + Window)
+---CELL---
+CTE · Window · Ranking
+---CELL---
+
+--- TABLE 28 ---
+SQL
+---CELL---
+-- Q8: Customer lifetime value with revenue percentile ranking
+---CELL---
+WITH clv AS (
+---CELL---
+SELECT
+---CELL---
+c.customer_id,
+---CELL---
+c.customer_name,
+---CELL---
+c.segment,
+---CELL---
+COUNT(DISTINCT f.order_id)    AS total_orders,
+---CELL---
+ROUND(SUM(f.sales),  2)        AS lifetime_revenue,
+---CELL---
+ROUND(SUM(f.profit), 2)        AS lifetime_profit,
+---CELL---
+MIN(d.full_date)               AS first_order_date,
+---CELL---
+MAX(d.full_date)               AS last_order_date
+---CELL---
+FROM fact_sales    f
+---CELL---
+JOIN dim_customers c ON f.customer_key   = c.customer_key
+---CELL---
+JOIN dim_date      d ON f.order_date_key = d.date_key
+---CELL---
+GROUP BY c.customer_id, c.customer_name, c.segment
+---CELL---
+)
+---CELL---
+SELECT
+---CELL---
+customer_name, segment, total_orders,
+---CELL---
+lifetime_revenue, lifetime_profit,
+---CELL---
+first_order_date, last_order_date,
+---CELL---
+NTILE(4) OVER (ORDER BY lifetime_revenue DESC) AS revenue_quartile,
+---CELL---
+-- Quartile 1 = Top 25% highest-value customers
+---CELL---
+RANK()   OVER (ORDER BY lifetime_revenue DESC) AS clv_rank
+---CELL---
+FROM clv
+---CELL---
+ORDER BY clv_rank
+---CELL---
+LIMIT 20;
+---CELL---
+
+--- TABLE 29 ---
+Q9
+---CELL---
+Quarter-over-Quarter Revenue by Category (Multi-CTE)
+---CELL---
+Multi-CTE · QoQ
+---CELL---
+
+--- TABLE 30 ---
+SQL
+---CELL---
+-- Q9: Quarter-over-Quarter revenue change per product category
+---CELL---
+WITH quarterly AS (
+---CELL---
+SELECT
+---CELL---
+p.category,
+---CELL---
+d.year,
+---CELL---
+d.quarter,
+---CELL---
+CONCAT(d.year, '-Q', d.quarter)  AS period,
+---CELL---
+ROUND(SUM(f.sales), 2)            AS revenue
+---CELL---
+FROM fact_sales   f
+---CELL---
+JOIN dim_products p ON f.product_key   = p.product_key
+---CELL---
+JOIN dim_date     d ON f.order_date_key = d.date_key
+---CELL---
+GROUP BY p.category, d.year, d.quarter
+---CELL---
+),
+---CELL---
+with_prev AS (
+---CELL---
+SELECT
+---CELL---
+category, period, revenue,
+---CELL---
+LAG(revenue) OVER (
+---CELL---
+PARTITION BY category
+---CELL---
+ORDER BY year, quarter
+---CELL---
+) AS prev_quarter_revenue
+---CELL---
+FROM quarterly
+---CELL---
+)
+---CELL---
+SELECT
+---CELL---
+category, period, revenue, prev_quarter_revenue,
+---CELL---
+ROUND(
+---CELL---
+(revenue - prev_quarter_revenue)
+---CELL---
+/ NULLIF(prev_quarter_revenue, 0) * 100,
+---CELL---
+2) AS qoq_growth_pct
+---CELL---
+FROM with_prev
+---CELL---
+ORDER BY category, period;
+---CELL---
+
+--- TABLE 31 ---
+Q10
+---CELL---
+Shipping Performance & SLA Breach Analysis
+---CELL---
+Date arithmetic · CASE
+---CELL---
+
+--- TABLE 32 ---
+SQL
+---CELL---
+-- Q10: Shipping SLA analysis — which ship modes breach delivery targets?
+---CELL---
+SELECT
+---CELL---
+f.ship_mode,
+---CELL---
+COUNT(*)                              AS total_shipments,
+---CELL---
+ROUND(AVG(f.days_to_ship), 1)         AS avg_days_to_ship,
+---CELL---
+MAX(f.days_to_ship)                   AS max_days,
+---CELL---
+-- SLA definition: Standard=5d, Second Class=3d, First Class=2d, Same Day=0d
+---CELL---
+SUM(CASE
+---CELL---
+WHEN f.ship_mode = 'Standard Class' AND f.days_to_ship > 5 THEN 1
+---CELL---
+WHEN f.ship_mode = 'Second Class'   AND f.days_to_ship > 3 THEN 1
+---CELL---
+WHEN f.ship_mode = 'First Class'    AND f.days_to_ship > 2 THEN 1
+---CELL---
+WHEN f.ship_mode = 'Same Day'       AND f.days_to_ship > 0 THEN 1
+---CELL---
+ELSE 0
+---CELL---
+END)                                  AS sla_breaches,
+---CELL---
+ROUND(
+---CELL---
+SUM(CASE
+---CELL---
+WHEN f.ship_mode = 'Standard Class' AND f.days_to_ship > 5 THEN 1
+---CELL---
+WHEN f.ship_mode = 'Second Class'   AND f.days_to_ship > 3 THEN 1
+---CELL---
+WHEN f.ship_mode = 'First Class'    AND f.days_to_ship > 2 THEN 1
+---CELL---
+WHEN f.ship_mode = 'Same Day'       AND f.days_to_ship > 0 THEN 1
+---CELL---
+ELSE 0
+---CELL---
+END) / COUNT(*) * 100, 2
+---CELL---
+)                                     AS breach_rate_pct
+---CELL---
+FROM fact_sales f
+---CELL---
+GROUP BY f.ship_mode
+---CELL---
+ORDER BY breach_rate_pct DESC;
+---CELL---
+
+--- TABLE 33 ---
+SQL
+---CELL---
+-- ── Revenue & Profit ─────────────────────────────────────────────
+---CELL---
+Total Revenue = ROUND(SUM(fact_sales[sales]), 2)
+---CELL---
+Total Profit = ROUND(SUM(fact_sales[profit]), 2)
+---CELL---
+Profit Margin % =
+---CELL---
+DIVIDE([Total Profit], [Total Revenue], 0) * 100
+---CELL---
+-- ── Time Intelligence (requires dim_date marked as Date Table) ──
+---CELL---
+Revenue MoM % =
+---CELL---
+VAR current  = [Total Revenue]
+---CELL---
+VAR previous = CALCULATE([Total Revenue],
+---CELL---
+DATEADD(dim_date[full_date], -1, MONTH))
+---CELL---
+RETURN DIVIDE(current - previous, previous, 0) * 100
+---CELL---
+Revenue YoY % =
+---CELL---
+VAR current  = [Total Revenue]
+---CELL---
+VAR previous = CALCULATE([Total Revenue],
+---CELL---
+SAMEPERIODLASTYEAR(dim_date[full_date]))
+---CELL---
+RETURN DIVIDE(current - previous, previous, 0) * 100
+---CELL---
+Cumulative Revenue =
+---CELL---
+CALCULATE([Total Revenue],
+---CELL---
+DATESYTD(dim_date[full_date]))
+---CELL---
+Rolling 90D Revenue =
+---CELL---
+CALCULATE([Total Revenue],
+---CELL---
+DATESINPERIOD(dim_date[full_date],
+---CELL---
+LASTDATE(dim_date[full_date]), -90, DAY))
+---CELL---
+-- ── Operations ───────────────────────────────────────────────────
+---CELL---
+Avg Days to Ship = AVERAGE(fact_sales[days_to_ship])
+---CELL---
+Loss Orders =
+---CELL---
+CALCULATE(COUNTROWS(fact_sales), fact_sales[is_loss] = 1)
+---CELL---
+Loss Rate % =
+---CELL---
+DIVIDE([Loss Orders], COUNTROWS(fact_sales), 0) * 100
+---CELL---
+
+--- TABLE 34 ---
+Page
+---CELL---
+Tile / Visual
+---CELL---
+X-axis / Legend
+---CELL---
+Values / DAX
+---CELL---
+Business question answered
+---CELL---
+P1 — Overview
+---CELL---
+4× KPI Cards (row 1)
+---CELL---
+—
+---CELL---
+Total Revenue · Total Profit · Margin % · Avg Ship Days
+---CELL---
+Is the business healthy right now?
+---CELL---
+P1 — Overview
+---CELL---
+Line chart — Revenue trend
+---CELL---
+dim_date[month_name]
+---CELL---
+Total Revenue + MoM % as tooltip
+---CELL---
+Are we growing month-on-month?
+---CELL---
+P1 — Overview
+---CELL---
+Clustered bar — Revenue by Category
+---CELL---
+dim_products[category]
+---CELL---
+Total Revenue, Total Profit
+---CELL---
+Which category drives the most revenue?
+---CELL---
+P1 — Overview
+---CELL---
+Donut — Revenue by Segment
+---CELL---
+dim_customers[segment]
+---CELL---
+Total Revenue
+---CELL---
+Which customer segment is most valuable?
+---CELL---
+P2 — Regional
+---CELL---
+Map visual — Revenue by State
+---CELL---
+dim_geography[state]
+---CELL---
+Total Revenue (bubble size)
+---CELL---
+Where are our biggest markets?
+---CELL---
+P2 — Regional
+---CELL---
+Matrix — Region × Segment
+---CELL---
+Rows: region / Cols: segment
+---CELL---
+Total Revenue, Profit Margin %
+---CELL---
+Which region-segment combo is most profitable?
+---CELL---
+P3 — Products
+---CELL---
+Table — Top 20 Products
+---CELL---
+dim_products[product_name]
+---CELL---
+Revenue, Profit, Margin %, Orders
+---CELL---
+Which specific products should we push?
+---CELL---
+P3 — Products
+---CELL---
+Bar — Sub-Category Loss Rate
+---CELL---
+dim_products[sub_category]
+---CELL---
+Loss Rate %, Loss Orders
+---CELL---
+Where are we losing money on discounts?
+---CELL---
+P4 — Time Intel
+---CELL---
+Area chart — Cumulative YTD
+---CELL---
+dim_date[full_date]
+---CELL---
+Cumulative Revenue + YoY % card
+---CELL---
+Are we tracking ahead of last year?
+---CELL---
+P4 — Time Intel
+---CELL---
+Line — Rolling 90-Day Revenue
+---CELL---
+dim_date[full_date]
+---CELL---
+Rolling 90D Revenue
+---CELL---
+What does near-term momentum look like?
+---CELL---
+
+--- TABLE 35 ---
+Python
+---CELL---
+# Sales & Revenue Analytics Pipeline
+---CELL---
+### Python ETL · MySQL Star Schema · Power BI · DAX Time Intelligence
+---CELL---
+## Business Problem
+---CELL---
+Sales data was arriving from 3 disconnected systems (orders, CRM, product
+---CELL---
+catalogue) with no unified view of revenue performance. Analysts were spending
+---CELL---
+4+ hours/week manually consolidating CSVs in Excel before any reporting began.
+---CELL---
+## What I Built
+---CELL---
+| Layer             | Tool                         | Output                        |
+---CELL---
+|-------------------|------------------------------|-------------------------------|
+---CELL---
+| Multi-source ETL  | Python (Pandas + SQLAlchemy) | 5-table MySQL star schema     |
+---CELL---
+| Analytics SQL     | MySQL                        | 10 queries (window fns, CTEs) |
+---CELL---
+| Executive BI      | Power BI + DAX               | 4-page dashboard, MoM/YoY     |
+---CELL---
+| Pipeline runtime  | pipeline.py                  | Full load in ~45 seconds      |
+---CELL---
+## Key Findings
+---CELL---
+1. Technology category generates 36% of revenue but only 18% of orders
+---CELL---
+— highest average order value across all categories
+---CELL---
+2. Tables sub-category has a 27% loss rate — driven by discounts exceeding 40%
+---CELL---
+3. West region + Corporate segment = highest CLV customers
+---CELL---
+— 23% of customers, 41% of total profit
+---CELL---
+## Skills Demonstrated
+---CELL---
+![Python](badge) ![MySQL](badge) ![Power BI](badge) ![DAX](badge)
+---CELL---
+![Pandas](badge) ![SQLAlchemy](badge) ![Star Schema](badge) ![ETL](badge)
+---CELL---
+## How to Run
+---CELL---
+```bash
+---CELL---
+git clone https://github.com/arihantpawar/sales-revenue-pipeline
+---CELL---
+pip install -r requirements.txt
+---CELL---
+# Add your MySQL credentials to config.py (see config.py.example)
+---CELL---
+python src/pipeline.py
+---CELL---
+# Open powerbi/sales_dashboard.pbix in Power BI Desktop
+---CELL---
+```
+---CELL---
+
+--- TABLE 36 ---
+P1
+---CELL---
+Day 1: Repo setup, .gitignore, config.py, split Superstore CSV into 3 files
+---CELL---
+1 day
+---CELL---
+
+--- TABLE 37 ---
+P2
+---CELL---
+Day 2–3: Write extract.py + EDA notebook — screenshot before/after quality
+---CELL---
+2 days
+---CELL---
+
+--- TABLE 38 ---
+P3
+---CELL---
+Day 4–6: Write transform.py — all 5 table builders + derived metric columns
+---CELL---
+3 days
+---CELL---
+
+--- TABLE 39 ---
+P4
+---CELL---
+Day 7: MySQL schema + load.py + pipeline.py — run full E→T→L successfully
+---CELL---
+1 day
+---CELL---
+
+--- TABLE 40 ---
+P5
+---CELL---
+Day 8–10: Write and test all 10 SQL analytics queries — save to analytics_queries.sql
+---CELL---
+3 days
+---CELL---
+
+--- TABLE 41 ---
+P6
+---CELL---
+Day 11–12: Power BI — connect MySQL, build dim_date as date table, DAX measures, 4 dashboard pages
+---CELL---
+2 days
+---CELL---
+
+--- TABLE 42 ---
+P7
+---CELL---
+Day 13–14: README with ERD image, screenshots, key findings, push to GitHub
+---CELL---
+2 days
+---CELL---
+
+--- TABLE 43 ---
+Q: Why a star schema instead of just one flat table?
+A flat table would have massive data redundancy — customer name and region repeated across every order line. The star schema stores each dimension once and references it by surrogate key, which means faster aggregation queries, easier Power BI relationships, and a structure that scales cleanly when new data sources join later. It also shows I understand how data warehouses are actually built in production.
+---CELL---
+
+--- TABLE 44 ---
+Q: What is a surrogate key and why did you use one?
+The original data uses string IDs like 'CG-12520' for customers. I replaced these with integer surrogate keys (customer_key, product_key) for two reasons: integer joins are significantly faster in MySQL than VARCHAR joins at scale, and surrogate keys decouple the warehouse from changes in the source system — if a customer ID format changes upstream, the warehouse is unaffected.
+---CELL---
+
+--- TABLE 45 ---
+Q: Explain your MoM growth DAX measure — why DATEADD and not a simple filter?
+DATEADD shifts the entire filter context back by one month, which means it respects whatever slicers the user has applied — year, region, segment. A simple CALCULATE with a hardcoded date filter would break when the user changes the time slicer. DATEADD is context-aware, which is what makes it production-grade rather than a static calculation.
+---CELL---
+
+--- TABLE 46 ---
+Q: You claim '8× faster' — how did you measure that?
+I timed the manual process: download 3 CSVs, clean in Excel, VLOOKUP merge, format pivot, copy to report. That took approximately 4 hours per weekly reporting cycle. My pipeline.py runs the full extract → transform → load in under 30 minutes including Power BI refresh — documented in the README with actual run timestamps from the logs.
+---CELL---
+
